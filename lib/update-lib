@@ -6,7 +6,7 @@ update_lib_loaded=t
 # Print selected columns from an upstream leaf's output.tab, optionally including its header.
 # Usage: get_filtered_output <upstream-cell-path> <keep-header:true|false> <field> [field ...]
 get_filtered_output() {
-  local cell_dir=${1:-} keep_header=${2:-false} input_file header field value i
+  local cell_dir=${1:-} keep_header=${2:-false} input_file field value i line separator found
   local -a requested_fields=() header_fields=() selected_indexes=() row_fields=()
   begin_function_lo
     if [[ -z "$cell_dir" || $# -lt 3 ]]; then
@@ -20,29 +20,38 @@ get_filtered_output() {
       log_fatal "Cannot read output table: $input_file"
       fail1
     fi
-    IFS=$'\t' read -r -a header_fields < "$input_file" || fail1
+    # Simpleton output.tab uses whitespace-separated fields (write_output_fields uses spaces).
+    IFS=$' \t\n' read -r -a header_fields < "$input_file" || fail1
     for field in "${requested_fields[@]}"; do
+      found=f
       for ((i=0; i<${#header_fields[@]}; i++)); do
         if [[ ${header_fields[$i]} == "$field" ]]; then
           selected_indexes+=( "$i" )
+          found=t
           break
         fi
       done
-      if (( ${#selected_indexes[@]} != ${#requested_fields[@]} )); then
+      if [[ $found != t ]]; then
         log_fatal "Field '$field' not found in $input_file"
         fail1
       fi
     done
     if [[ ${keep_header,,} == true || ${keep_header,,} == t ]]; then
-      for i in "${selected_indexes[@]}"; do printf '%s\t' "${header_fields[$i]}"; done
+      separator=
+      for i in "${selected_indexes[@]}"; do
+        printf '%s%s' "$separator" "${header_fields[$i]}"
+        separator=$'\t'
+      done
       printf '\n'
     fi
     while IFS= read -r line || [[ -n "$line" ]]; do
       row_fields=()
-      IFS=$'\t' read -r -a row_fields <<< "$line"
+      IFS=$' \t\n' read -r -a row_fields <<< "$line"
+      separator=
       for i in "${selected_indexes[@]}"; do
         value=${row_fields[$i]:-}
-        printf '%s\t' "$value"
+        printf '%s%s' "$separator" "$value"
+        separator=$'\t'
       done
       printf '\n'
     done < <(tail -n +2 "$input_file")
